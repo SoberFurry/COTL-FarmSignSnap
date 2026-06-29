@@ -1,0 +1,263 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
+
+namespace SoberFurry.FarmSignSnap;
+
+/// <summary>
+/// Runs while you are in the vanilla "move building" mode dragging a farm sign.
+///   • Default (L1 / unpinned): the effect area moves with the sign (vanilla, keeping any saved offset).
+///   • R1 → pin: the area stays fixed on the floor at its current spot; you keep moving only the sign,
+///     constrained so it can't leave the area (cells outside light up red via vanilla validity).
+///   • L1 → unpin again: area follows the sign once more, keeping the current relative position.
+/// The sign itself is moved by vanilla (grid handled by MoveBuilding); we only manage the offset,
+/// the pinned highlight, and the placement constraint.
+/// </summary>
+internal static class PinController
+{
+    private const int FARM_PLOT_SIGN = 138;
+    private const int MOVING = 4; // PlacementRegion.Mode.Moving
+
+    private static int        _signId = -1;
+    private static bool       _pinned;
+    private static Vector3    _pinnedCentre;
+    private static GameObject? _highlight;
+
+    private static readonly FieldInfo? CstmField =
+        AccessTools.Field(typeof(PlacementRegion), "CurrentStructureToMove");
+
+    internal static Structure? MoveTarget(PlacementRegion pr) => CstmField?.GetValue(pr) as Structure;
+
+    /// <summary>Snap a world point to the centre of the nearest grid tile (so the area aligns to cells).</summary>
+    private static Vector3 SnapToTile(PlacementRegion pr, Vector3 world)
+    {
+        try
+        {
+            Vector3 local = pr.transform.InverseTransformPoint(world);
+            var gp = new Vector2Int(Mathf.RoundToInt(local.x), Mathf.RoundToInt(local.y));
+            var tile = pr.GetTileGridTile(gp);
+            if (tile != null) return tile.WorldPosition;
+        }
+        catch { }
+        return world;
+    }
+
+    public static bool    Pinned       => _pinned;
+    public static int     PinnedSignId => _pinned ? _signId : -1;
+    public static Vector3 PinnedCentre => _pinnedCentre;
+
+    // ── input via Rewired (the game uses Rewired, so Unity's Input doesn't see the gamepad).
+    //    L1/R1 are physical button element indices (XInput/most pads: L1=4, R1=5). Keyboard
+    //    fallback uses [ and ] (E/Q clash with the game's select/cancel). ──
+    internal static int L1Button = 4;
+    internal static int R1Button = 5;
+
+    private static Rewired.Controller? Pad()
+    {
+        try
+        {
+            var pf = PlayerFarming.Instance;
+            var p = pf != null ? pf.rewiredPlayer : null;
+            if (p == null) return null;
+            var c = p.controllers.GetLastActiveController(Rewired.ControllerType.Joystick);
+            if (c != null) return c;
+            var js = p.controllers.Joysticks;
+            return js != null && js.Count > 0 ? js[0] : null;
+        }
+        catch { return null; }
+    }
+
+    private static bool R1Down()
+    {
+        if (Input.GetKeyDown(KeyCode.RightBracket)) return true;
+        var pad = Pad(); return pad != null && R1Button < pad.buttonCount && pad.GetButtonDown(R1Button);
+    }
+
+    private static bool L1Down()
+    {
+        if (Input.GetKeyDown(KeyCode.LeftBracket)) return true;
+        var pad = Pad(); return pad != null && L1Button < pad.buttonCount && pad.GetButtonDown(L1Button);
+    }
+
+    // Actions that fire together with the place/confirm (A) button — pure noise for L1/R1 hunting.
+    private static readonly System.Collections.Generic.HashSet<int> NoiseActions =
+        new() { 0, 1, 2, 9, 35, 38, 64, 69, 76, 85 };
+    private static readonly System.Collections.Generic.HashSet<int> _seenAction = new();
+
+    private static void LogJoystickButtons()
+    {
+        try
+        {
+            var pf = PlayerFarming.Instance;
+            var p = pf != null ? pf.rewiredPlayer : null;
+            if (p == null) return;
+
+            // (a) raw buttons on every joystick (de-noised: skip the A button index 0)
+            var js = p.controllers.Joysticks;
+            if (js != null)
+                for (int ji = 0; ji < js.Count; ji++)
+                {
+                    var j = js[ji];
+                    if (j == null) continue;
+                    for (int b = 1; b < j.buttonCount; b++)
+                        if (j.GetButtonDown(b))
+                            Plugin.Log.LogInfo($"[FarmSignSnap] >>> JOY[{ji}] button {b}");
+                }
+
+            // (b) game actions — log each once per real press, skipping the confirm-button cluster.
+            for (int id = 0; id < 120; id++)
+            {
+                bool held = p.GetButton(id);
+                if (held && _seenAction.Add(id))
+                {
+                    if (!NoiseActions.Contains(id))
+                        Plugin.Log.LogInfo($"[FarmSignSnap] >>> ACTION {id}");
+                }
+                else if (!held) _seenAction.Remove(id);
+            }
+        }
+        catch (Exception e) { Plugin.Log.LogWarning($"[FarmSignSnap] diag: {e.Message}"); }
+    }
+
+    public static void Tick()
+    {
+        try
+        {
+            var pr = PlacementRegion.Instance;
+            if (pr == null || (int)pr.CurrentMode != MOVING) { Leave(); return; }
+
+            var st = MoveTarget(pr);
+            if (st?.Brain?.Data == null || (int)st.Brain.Data.Type != FARM_PLOT_SIGN) { Leave(); return; }
+
+            int id = st.Brain.Data.ID;
+            if (id != _signId)
+            {
+                Leave();
+                _signId = id;
+                _pinned = false;
+                Plugin.Log.LogInfo($"[FarmSignSnap] moving farm sign id={id} (R1=pin area, L1=normal)");
+            }
+
+            Vector3 preview = pr.PlacementPosition; preview.z = 0f;
+
+            if (R1Down() && !_pinned)
+            {
+                // Pin the area where it currently is (sign preview + current offset), snapped to a cell.
+                Vector3 off = AreaStore.EffectiveOffset(id);
+                _pinnedCentre = SnapToTile(pr, preview + off);
+                _pinned = true;
+                SpawnHighlight(st);
+                Notify(Plugin.RU ? "Область закреплена — двигай только табличку" : "Area pinned - move only the sign");
+                Plugin.Log.LogInfo($"[FarmSignSnap] PIN centre={_pinnedCentre}");
+            }
+            else if (L1Down() && _pinned)
+            {
+                Vector3 off = _pinnedCentre - preview;
+                if (!Patches.AreaEffectPatch.AreaContains(_pinnedCentre, preview)) off = Vector3.zero; // outside → snap to centre
+                _pinned = false;
+                DestroyHighlight();
+                AreaStore.SetLive(id, off);
+                Notify(Plugin.RU ? "Обычное перемещение" : "Normal move");
+                Plugin.Log.LogInfo("[FarmSignSnap] UNPIN");
+            }
+
+            if (_pinned)
+            {
+                // Live offset keeps the area glued to the pinned centre while the sign drags.
+                AreaStore.SetLive(id, _pinnedCentre - preview);
+                UpdateHighlight();
+            }
+            else
+            {
+                // Area follows the sign, keeping the saved offset.
+                AreaStore.SetLive(id, AreaStore.Get(id));
+            }
+        }
+        catch (Exception e) { Plugin.Log.LogWarning($"[FarmSignSnap] PinController: {e.Message}"); Leave(); }
+    }
+
+    /// <summary>Called by MovePatch right after the sign is placed: commit the offset.</summary>
+    public static void OnPlaced(int signId, Vector3 finalSignPos)
+    {
+        try
+        {
+            Vector3 off = _pinned && signId == _signId
+                ? _pinnedCentre - finalSignPos      // pinned: area stayed, sign moved
+                : AreaStore.EffectiveOffset(signId); // normal: keep current offset
+            // Snap the resulting area centre to a grid cell so it can't sit on a fractional offset.
+            var pr = PlacementRegion.Instance;
+            if (off != Vector3.zero && pr != null)
+                off = SnapToTile(pr, finalSignPos + off) - finalSignPos;
+            // Safety: never commit an offset that would put the sign outside its own area.
+            if (off != Vector3.zero && !Patches.AreaEffectPatch.AreaContains(finalSignPos + off, finalSignPos))
+                off = Vector3.zero;
+            AreaStore.Set(signId, off);
+            Plugin.Log.LogInfo($"[FarmSignSnap] placed id={signId} offset={off}");
+        }
+        catch (Exception e) { Plugin.Log.LogWarning($"[FarmSignSnap] OnPlaced: {e.Message}"); }
+        finally { Leave(); }
+    }
+
+    private static void Leave()
+    {
+        if (_signId == -1 && _highlight == null) return;
+        AreaStore.ClearLive();
+        DestroyHighlight();
+        _signId = -1;
+        _pinned = false;
+    }
+
+    // ── pinned-area highlight: a filled translucent green diamond (5×5 rotated -45°). The real
+    //    sign's sprite is disabled during a move, so we build our own. ──
+    private static Sprite? _squareSprite;
+
+    private static Sprite SquareSprite()
+    {
+        if (_squareSprite != null) return _squareSprite;
+        var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+        var px = new Color[16];
+        for (int i = 0; i < px.Length; i++) px[i] = Color.white;
+        tex.SetPixels(px);
+        tex.Apply();
+        // pixelsPerUnit = 4 → sprite is 1×1 world unit; we then scale to 5.
+        _squareSprite = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f), 4f);
+        return _squareSprite;
+    }
+
+    private static void SpawnHighlight(Structure sign)
+    {
+        try
+        {
+            DestroyHighlight();
+            var go = new GameObject("FarmSignSnap_PinnedArea");
+            UnityEngine.Object.DontDestroyOnLoad(go);
+            _highlight = go;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = SquareSprite();
+            sr.color = new Color(0.25f, 1f, 0.4f, 0.30f); // translucent green
+            sr.sortingLayerName = "Default";
+            sr.sortingOrder = 32000;
+            go.transform.rotation = Quaternion.Euler(0, 0, -45f);
+            go.transform.localScale = new Vector3(5f, 5f, 1f); // 5×5 world units
+            UpdateHighlight();
+        }
+        catch (Exception e) { Plugin.Log.LogWarning($"[FarmSignSnap] SpawnHighlight: {e.Message}"); }
+    }
+
+    private static void UpdateHighlight()
+    {
+        if (_highlight != null)
+            _highlight.transform.position = new Vector3(_pinnedCentre.x, _pinnedCentre.y, 0f);
+    }
+
+    private static void DestroyHighlight()
+    {
+        if (_highlight != null) { UnityEngine.Object.Destroy(_highlight); _highlight = null; }
+    }
+
+    private static void Notify(string msg)
+    {
+        try { NotificationCentre.Instance.PlayGenericNotification(msg); } catch { }
+    }
+}
