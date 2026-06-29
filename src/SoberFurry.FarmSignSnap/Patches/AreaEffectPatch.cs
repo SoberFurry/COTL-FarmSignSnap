@@ -14,22 +14,25 @@ namespace SoberFurry.FarmSignSnap.Patches;
 [HarmonyPatch]
 internal static class AreaEffectPatch
 {
-    private const float HalfExtent = 2.5f; // 5×5 area → half size along each (rotated) axis
+    /// <summary>Farm-sign area half (5×5).</summary>
+    private const float SignHalf = 2.5f;
 
     /// <summary>
-    /// True if <paramref name="point"/> falls inside the 5×5 area centred at <paramref name="centre"/>
-    /// (a square rotated -45°). Pure math — no physics, so it's reliable and allocation-free.
+    /// True if <paramref name="point"/> is inside the square area (rotated -45°) of half-size
+    /// <paramref name="half"/> centred at <paramref name="centre"/>. Pure math, no physics.
     /// </summary>
-    internal static bool AreaContains(Vector3 centre, Vector3 point)
+    internal static bool AreaContains(Vector3 centre, Vector3 point, float half)
     {
         float dx = point.x - centre.x;
         float dy = point.y - centre.y;
-        // Rotate the delta by +45° into the box's local frame.
         const float c = 0.70710678f; // cos45 = sin45
         float lx = c * dx - c * dy;
         float ly = c * dx + c * dy;
-        return Mathf.Abs(lx) <= HalfExtent && Mathf.Abs(ly) <= HalfExtent;
+        return Mathf.Abs(lx) <= half && Mathf.Abs(ly) <= half;
     }
+
+    /// <summary>Farm-sign convenience overload (half = 2.5).</summary>
+    internal static bool AreaContains(Vector3 centre, Vector3 point) => AreaContains(centre, point, SignHalf);
 
     [HarmonyPatch(typeof(Structures_FarmerPlot), nameof(Structures_FarmerPlot.GetPrioritisedSeedType))]
     [HarmonyPostfix]

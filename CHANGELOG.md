@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+- Extended the pin mechanic to **Scarecrow** and **Harvest Totem** (both their effect and their range highlight now follow the pinned area, like the sign).
+- Gamepad buttons are now **configurable** (`Input.R1Button` / `Input.L1Button`, default 5 / 4) so wireless and non-XInput pads work; keyboard `[` / `]` always work. `Input.DiagnosticInput` logs button indices to discover your controller's L1/R1.
+- Removed the on-screen notifications (they could render off-screen).
+- Area centre is snapped to grid cells so it never sits on a fractional offset.
+
 ## 1.0.0
 - Initial release.
 - Inside the vanilla "move building" mode, selecting a **farm seed sign**:

@@ -1,6 +1,7 @@
 using System;
 using System.Security.Permissions;
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 
@@ -10,7 +11,7 @@ using HarmonyLib;
 
 namespace SoberFurry.FarmSignSnap;
 
-[BepInPlugin(Guid, "SoberFurry FarmSignSnap", "1.0.0")]
+[BepInPlugin(Guid, "SoberFurry FarmSignSnap", "1.1.0")]
 public sealed class Plugin : BaseUnityPlugin
 {
     public const string Guid  = "com.soberfurry.cultofthelamb.farmsignsnap";
@@ -25,13 +26,22 @@ public sealed class Plugin : BaseUnityPlugin
     {
         Instance = this;
         Log = Logger;
-        Log.LogInfo($"[{LogP}] starting v1.0.0");
+        Log.LogInfo($"[{LogP}] starting v1.1.0");
         try
         {
+            // Gamepad button indices differ by controller/connection (wired XInput: L1=4, R1=5).
+            // Configurable so wireless/other pads work; keyboard [ and ] always work too.
+            var cR1 = Config.Bind("Input", "R1Button", 5, "Gamepad button index that PINS the area (R1). Wired XInput = 5. Enable DiagnosticInput to find yours.");
+            var cL1 = Config.Bind("Input", "L1Button", 4, "Gamepad button index for NORMAL move (L1). Wired XInput = 4.");
+            var cDiag = Config.Bind("Input", "DiagnosticInput", false, "While moving a structure, log every gamepad button index pressed (to discover L1/R1 on your controller).");
+            PinController.R1Button = cR1.Value;
+            PinController.L1Button = cL1.Value;
+            PinController.Diagnostic = cDiag.Value;
+
             _harmony = new Harmony(Guid);
             _harmony.PatchAll(typeof(Plugin).Assembly);
             int n = 0; foreach (var _ in _harmony.GetPatchedMethods()) n++;
-            Log.LogInfo($"[{LogP}] loaded. patchedMethods={n}. In move mode: R1 pins the sign's area, L1 = normal move.");
+            Log.LogInfo($"[{LogP}] loaded. patchedMethods={n}. Move mode: R1(btn {cR1.Value})/] pins area, L1(btn {cL1.Value})/[ normal. diag={cDiag.Value}");
         }
         catch (Exception e) { Log.LogError($"[{LogP}] FATAL (mod inert): {e}"); }
     }

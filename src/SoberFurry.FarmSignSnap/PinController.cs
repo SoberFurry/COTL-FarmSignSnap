@@ -16,10 +16,10 @@ namespace SoberFurry.FarmSignSnap;
 /// </summary>
 internal static class PinController
 {
-    private const int FARM_PLOT_SIGN = 138;
     private const int MOVING = 4; // PlacementRegion.Mode.Moving
 
     private static int        _signId = -1;
+    private static StructureBrain.TYPES _type;
     private static bool       _pinned;
     private static Vector3    _pinnedCentre;
     private static GameObject? _highlight;
@@ -46,12 +46,14 @@ internal static class PinController
     public static bool    Pinned       => _pinned;
     public static int     PinnedSignId => _pinned ? _signId : -1;
     public static Vector3 PinnedCentre => _pinnedCentre;
+    public static float   PinnedHalf   => _pinned ? AreaInfo.HalfExtent(_type) : 0f;
 
     // ── input via Rewired (the game uses Rewired, so Unity's Input doesn't see the gamepad).
     //    L1/R1 are physical button element indices (XInput/most pads: L1=4, R1=5). Keyboard
     //    fallback uses [ and ] (E/Q clash with the game's select/cancel). ──
     internal static int L1Button = 4;
     internal static int R1Button = 5;
+    internal static bool Diagnostic;
 
     private static Rewired.Controller? Pad()
     {
@@ -128,16 +130,19 @@ internal static class PinController
             if (pr == null || (int)pr.CurrentMode != MOVING) { Leave(); return; }
 
             var st = MoveTarget(pr);
-            if (st?.Brain?.Data == null || (int)st.Brain.Data.Type != FARM_PLOT_SIGN) { Leave(); return; }
+            if (st?.Brain?.Data == null || !AreaInfo.IsSupported((int)st.Brain.Data.Type)) { Leave(); return; }
 
             int id = st.Brain.Data.ID;
             if (id != _signId)
             {
                 Leave();
                 _signId = id;
+                _type = st.Brain.Data.Type;
                 _pinned = false;
-                Plugin.Log.LogInfo($"[FarmSignSnap] moving farm sign id={id} (R1=pin area, L1=normal)");
+                Plugin.Log.LogInfo($"[FarmSignSnap] moving structure id={id} type={(int)_type} (R1=pin area, L1=normal)");
             }
+
+            if (Diagnostic) LogJoystickButtons();
 
             Vector3 preview = pr.PlacementPosition; preview.z = 0f;
 
@@ -148,17 +153,15 @@ internal static class PinController
                 _pinnedCentre = SnapToTile(pr, preview + off);
                 _pinned = true;
                 SpawnHighlight(st);
-                Notify(Plugin.RU ? "Область закреплена — двигай только табличку" : "Area pinned - move only the sign");
                 Plugin.Log.LogInfo($"[FarmSignSnap] PIN centre={_pinnedCentre}");
             }
             else if (L1Down() && _pinned)
             {
                 Vector3 off = _pinnedCentre - preview;
-                if (!Patches.AreaEffectPatch.AreaContains(_pinnedCentre, preview)) off = Vector3.zero; // outside → snap to centre
+                if (!Patches.AreaEffectPatch.AreaContains(_pinnedCentre, preview, AreaInfo.HalfExtent(_type))) off = Vector3.zero; // outside → snap to centre
                 _pinned = false;
                 DestroyHighlight();
                 AreaStore.SetLive(id, off);
-                Notify(Plugin.RU ? "Обычное перемещение" : "Normal move");
                 Plugin.Log.LogInfo("[FarmSignSnap] UNPIN");
             }
 
@@ -190,7 +193,7 @@ internal static class PinController
             if (off != Vector3.zero && pr != null)
                 off = SnapToTile(pr, finalSignPos + off) - finalSignPos;
             // Safety: never commit an offset that would put the sign outside its own area.
-            if (off != Vector3.zero && !Patches.AreaEffectPatch.AreaContains(finalSignPos + off, finalSignPos))
+            if (off != Vector3.zero && !Patches.AreaEffectPatch.AreaContains(finalSignPos + off, finalSignPos, AreaInfo.HalfExtent(_type)))
                 off = Vector3.zero;
             AreaStore.Set(signId, off);
             Plugin.Log.LogInfo($"[FarmSignSnap] placed id={signId} offset={off}");
@@ -239,7 +242,9 @@ internal static class PinController
             sr.sortingLayerName = "Default";
             sr.sortingOrder = 32000;
             go.transform.rotation = Quaternion.Euler(0, 0, -45f);
-            go.transform.localScale = new Vector3(5f, 5f, 1f); // 5×5 world units
+            float size = AreaInfo.BoxSize(_type);
+            if (size <= 0f) size = 5f;
+            go.transform.localScale = new Vector3(size, size, 1f); // area size in world units
             UpdateHighlight();
         }
         catch (Exception e) { Plugin.Log.LogWarning($"[FarmSignSnap] SpawnHighlight: {e.Message}"); }
@@ -256,8 +261,4 @@ internal static class PinController
         if (_highlight != null) { UnityEngine.Object.Destroy(_highlight); _highlight = null; }
     }
 
-    private static void Notify(string msg)
-    {
-        try { NotificationCentre.Instance.PlayGenericNotification(msg); } catch { }
-    }
 }

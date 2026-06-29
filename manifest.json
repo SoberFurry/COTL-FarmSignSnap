@@ -1,7 +1,7 @@
 {
   "name": "FarmSignSnap",
-  "version_number": "1.0.0",
+  "version_number": "1.1.0",
   "website_url": "https://github.com/SoberFurry",
-  "description": "Reposition a farm seed sign's effect area independently of the sign inside the vanilla move mode (R1 pins the area, L1 = normal move). Convenience only.",
+  "description": "Pin a structure's effect area in move mode (R1) and move the structure within it (L1 = normal). Supports farm seed sign, scarecrow, harvest totem. Convenience only.",
   "dependencies": []
 }

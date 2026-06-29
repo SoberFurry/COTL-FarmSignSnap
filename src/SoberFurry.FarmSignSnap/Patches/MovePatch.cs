@@ -10,7 +10,6 @@ namespace SoberFurry.FarmSignSnap.Patches;
 [HarmonyPatch(typeof(PlacementRegion), "MoveBuilding")]
 internal static class MovePatch
 {
-    private const int FARM_PLOT_SIGN = 138;
     private static Structure? _captured;
 
     [HarmonyPrefix]
@@ -19,7 +18,7 @@ internal static class MovePatch
         try
         {
             var st = PinController.MoveTarget(__instance);
-            _captured = st?.Brain?.Data != null && (int)st.Brain.Data.Type == FARM_PLOT_SIGN ? st : null;
+            _captured = st?.Brain?.Data != null && AreaInfo.IsSupported((int)st.Brain.Data.Type) ? st : null;
         }
         catch { _captured = null; }
     }

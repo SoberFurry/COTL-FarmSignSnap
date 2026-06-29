@@ -25,7 +25,7 @@ internal static class ValidityPatch
             var gridPos = new Vector2Int((int)Position.x, (int)Position.y);
             var tile = __instance.GetTileGridTile(gridPos);
             Vector3 world = tile != null ? tile.WorldPosition : Position;
-            if (!AreaEffectPatch.AreaContains(PinController.PinnedCentre, world))
+            if (!AreaEffectPatch.AreaContains(PinController.PinnedCentre, world, PinController.PinnedHalf))
                 __result = false;
         }
         catch { }
