@@ -15,6 +15,9 @@ internal static class AreaInfo
     public const int SCARECROW_2    = 174;
     public const int HARVEST_TOTEM  = 137;
     public const int HARVEST_TOTEM_2 = 175;
+    public const int PROPAGANDA_SPEAKER = 165;
+    public const int LIGHTNING_ROD   = 410;
+    public const int LIGHTNING_ROD_2 = 415;
 
     public static bool IsSupported(int type) => BoxSize((StructureBrain.TYPES)type) > 0f;
 
@@ -30,6 +33,12 @@ internal static class AreaInfo
             case HARVEST_TOTEM:
             case HARVEST_TOTEM_2:
                 try { return HarvestTotem.EFFECTIVE_DISTANCE; } catch { return 7f; }
+            case PROPAGANDA_SPEAKER:
+                try { return Structures_PropagandaSpeaker.EFFECTIVE_DISTANCE; } catch { return 7f; }
+            case LIGHTNING_ROD:
+                try { return Interaction_LightningRod.EFFECTIVE_DISTANCE_LVL1; } catch { return 5f; }
+            case LIGHTNING_ROD_2:
+                try { return Interaction_LightningRod.EFFECTIVE_DISTANCE_LVL2; } catch { return 7f; }
             default: return 0f;
         }
     }

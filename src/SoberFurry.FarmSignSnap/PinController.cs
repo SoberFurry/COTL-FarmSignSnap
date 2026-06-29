@@ -22,6 +22,7 @@ internal static class PinController
     private static StructureBrain.TYPES _type;
     private static bool       _pinned;
     private static Vector3    _pinnedCentre;
+    private static Vector2Int _pinnedGrid;
     private static GameObject? _highlight;
 
     private static readonly FieldInfo? CstmField =
@@ -29,30 +30,43 @@ internal static class PinController
 
     internal static Structure? MoveTarget(PlacementRegion pr) => CstmField?.GetValue(pr) as Structure;
 
+    /// <summary>World point → nearest grid tile index (symmetric in tile space, unlike world distance).</summary>
+    internal static Vector2Int WorldToGrid(PlacementRegion pr, Vector3 world)
+    {
+        try
+        {
+            Vector3 local = pr.transform.InverseTransformPoint(world);
+            return new Vector2Int(Mathf.RoundToInt(local.x), Mathf.RoundToInt(local.y));
+        }
+        catch { return default; }
+    }
+
     /// <summary>Snap a world point to the centre of the nearest grid tile (so the area aligns to cells).</summary>
     private static Vector3 SnapToTile(PlacementRegion pr, Vector3 world)
     {
         try
         {
-            Vector3 local = pr.transform.InverseTransformPoint(world);
-            var gp = new Vector2Int(Mathf.RoundToInt(local.x), Mathf.RoundToInt(local.y));
-            var tile = pr.GetTileGridTile(gp);
+            var tile = pr.GetTileGridTile(WorldToGrid(pr, world));
             if (tile != null) return tile.WorldPosition;
         }
         catch { }
         return world;
     }
 
-    public static bool    Pinned       => _pinned;
-    public static int     PinnedSignId => _pinned ? _signId : -1;
-    public static Vector3 PinnedCentre => _pinnedCentre;
-    public static float   PinnedHalf   => _pinned ? AreaInfo.HalfExtent(_type) : 0f;
+    public static bool      Pinned         => _pinned;
+    public static int       PinnedSignId   => _pinned ? _signId : -1;
+    public static Vector3   PinnedCentre   => _pinnedCentre;
+    public static float     PinnedHalf     => _pinned ? AreaInfo.HalfExtent(_type) : 0f;
+    public static Vector2Int PinnedGrid     => _pinnedGrid;
+    /// <summary>Half-size of the area in TILES (symmetric box around the centre tile).</summary>
+    public static int       PinnedTileRadius => _pinned ? Mathf.FloorToInt(AreaInfo.BoxSize(_type) / 2f) : 0;
 
     // ── input via Rewired (the game uses Rewired, so Unity's Input doesn't see the gamepad).
     //    L1/R1 are physical button element indices (XInput/most pads: L1=4, R1=5). Keyboard
     //    fallback uses [ and ] (E/Q clash with the game's select/cancel). ──
     internal static int L1Button = 4;
     internal static int R1Button = 5;
+    internal static int ResetButton = 3; // recenter the area onto the structure
     internal static bool Diagnostic;
 
     private static Rewired.Controller? Pad()
@@ -80,6 +94,13 @@ internal static class PinController
     {
         if (Input.GetKeyDown(KeyCode.LeftBracket)) return true;
         var pad = Pad(); return pad != null && L1Button < pad.buttonCount && pad.GetButtonDown(L1Button);
+    }
+
+    private static bool ResetDown()
+    {
+        if (Input.GetKeyDown(KeyCode.Backslash)) return true;
+        var pad = Pad();
+        return pad != null && ResetButton >= 0 && ResetButton < pad.buttonCount && pad.GetButtonDown(ResetButton);
     }
 
     // Actions that fire together with the place/confirm (A) button — pure noise for L1/R1 hunting.
@@ -139,7 +160,19 @@ internal static class PinController
                 _signId = id;
                 _type = st.Brain.Data.Type;
                 _pinned = false;
-                Plugin.Log.LogInfo($"[FarmSignSnap] moving structure id={id} type={(int)_type} (R1=pin area, L1=normal)");
+
+                // If this structure already has a saved area offset, pin the area at its fixed world
+                // spot immediately — so the area stays put and you can move the structure to its centre
+                // (which zeroes the offset). Otherwise it's a plain centred structure.
+                Vector3 savedOff = AreaStore.Get(id);
+                if (savedOff != Vector3.zero)
+                {
+                    _pinnedCentre = SnapToTile(pr, st.Brain.Data.Position + savedOff);
+                    _pinnedGrid = WorldToGrid(pr, _pinnedCentre);
+                    _pinned = true;
+                    SpawnHighlight(st);
+                }
+                Plugin.Log.LogInfo($"[FarmSignSnap] moving structure id={id} type={(int)_type} autoPinned={_pinned}");
             }
 
             if (Diagnostic) LogJoystickButtons();
@@ -151,18 +184,19 @@ internal static class PinController
                 // Pin the area where it currently is (sign preview + current offset), snapped to a cell.
                 Vector3 off = AreaStore.EffectiveOffset(id);
                 _pinnedCentre = SnapToTile(pr, preview + off);
+                _pinnedGrid = WorldToGrid(pr, _pinnedCentre);
                 _pinned = true;
                 SpawnHighlight(st);
-                Plugin.Log.LogInfo($"[FarmSignSnap] PIN centre={_pinnedCentre}");
+                Plugin.Log.LogInfo($"[FarmSignSnap] PIN centre={_pinnedCentre} grid={_pinnedGrid}");
             }
-            else if (L1Down() && _pinned)
+            else if (L1Down() || ResetDown())
             {
-                Vector3 off = _pinnedCentre - preview;
-                if (!Patches.AreaEffectPatch.AreaContains(_pinnedCentre, preview, AreaInfo.HalfExtent(_type))) off = Vector3.zero; // outside → snap to centre
+                // L1 / reset = NORMAL: area goes back ONTO the structure (offset → 0).
                 _pinned = false;
                 DestroyHighlight();
-                AreaStore.SetLive(id, off);
-                Plugin.Log.LogInfo("[FarmSignSnap] UNPIN");
+                AreaStore.Reset(id);
+                AreaStore.SetLive(id, Vector3.zero);
+                Plugin.Log.LogInfo("[FarmSignSnap] NORMAL (area recentred on structure)");
             }
 
             if (_pinned)

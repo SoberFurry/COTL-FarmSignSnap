@@ -22,10 +22,12 @@ internal static class ValidityPatch
         if (!PinController.Pinned) return; // only constrain in pinned mode
         try
         {
-            var gridPos = new Vector2Int((int)Position.x, (int)Position.y);
-            var tile = __instance.GetTileGridTile(gridPos);
-            Vector3 world = tile != null ? tile.WorldPosition : Position;
-            if (!AreaEffectPatch.AreaContains(PinController.PinnedCentre, world, PinController.PinnedHalf))
+            // Constrain in TILE space (symmetric) — world distance is asymmetric on the iso grid.
+            var g = PinController.PinnedGrid;
+            int n = PinController.PinnedTileRadius;
+            int gx = Mathf.RoundToInt(Position.x);
+            int gy = Mathf.RoundToInt(Position.y);
+            if (Mathf.Abs(gx - g.x) > n || Mathf.Abs(gy - g.y) > n)
                 __result = false;
         }
         catch { }

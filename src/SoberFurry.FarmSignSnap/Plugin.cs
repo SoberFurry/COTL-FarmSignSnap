@@ -33,9 +33,11 @@ public sealed class Plugin : BaseUnityPlugin
             // Configurable so wireless/other pads work; keyboard [ and ] always work too.
             var cR1 = Config.Bind("Input", "R1Button", 5, "Gamepad button index that PINS the area (R1). Wired XInput = 5. Enable DiagnosticInput to find yours.");
             var cL1 = Config.Bind("Input", "L1Button", 4, "Gamepad button index for NORMAL move (L1). Wired XInput = 4.");
+            var cReset = Config.Bind("Input", "ResetButton", 3, "Gamepad button index that RECENTRES the area onto the structure (offset → 0). XInput Y = 3. Keyboard: backslash. Set -1 to disable.");
             var cDiag = Config.Bind("Input", "DiagnosticInput", false, "While moving a structure, log every gamepad button index pressed (to discover L1/R1 on your controller).");
             PinController.R1Button = cR1.Value;
             PinController.L1Button = cL1.Value;
+            PinController.ResetButton = cReset.Value;
             PinController.Diagnostic = cDiag.Value;
 
             _harmony = new Harmony(Guid);
