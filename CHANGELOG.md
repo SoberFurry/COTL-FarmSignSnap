@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+- Added Propaganda Speaker and Lightning Rod support.
+- Read-only & save-safe: removed all writes to game data (the transient position-shift), so the mod cannot affect game saves. Fixed a per-frame reflection warning spam.
+- Symmetric tile-space placement constraint; recenter the area onto the structure with L1 / backslash / gamepad Y; configurable gamepad buttons (Input.R1Button/L1Button/ResetButton) + keyboard [ ].
+
 ## 1.1.0
 - Extended the pin mechanic to **Scarecrow** and **Harvest Totem** (both their effect and their range highlight now follow the pinned area, like the sign).
 - Gamepad buttons are now **configurable** (`Input.R1Button` / `Input.L1Button`, default 5 / 4) so wireless and non-XInput pads work; keyboard `[` / `]` always work. `Input.DiagnosticInput` logs button indices to discover your controller's L1/R1.

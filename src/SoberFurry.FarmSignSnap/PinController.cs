@@ -160,19 +160,9 @@ internal static class PinController
                 _signId = id;
                 _type = st.Brain.Data.Type;
                 _pinned = false;
-
-                // If this structure already has a saved area offset, pin the area at its fixed world
-                // spot immediately — so the area stays put and you can move the structure to its centre
-                // (which zeroes the offset). Otherwise it's a plain centred structure.
-                Vector3 savedOff = AreaStore.Get(id);
-                if (savedOff != Vector3.zero)
-                {
-                    _pinnedCentre = SnapToTile(pr, st.Brain.Data.Position + savedOff);
-                    _pinnedGrid = WorldToGrid(pr, _pinnedCentre);
-                    _pinned = true;
-                    SpawnHighlight(st);
-                }
-                Plugin.Log.LogInfo($"[FarmSignSnap] moving structure id={id} type={(int)_type} autoPinned={_pinned}");
+                // No auto-pin: re-entering move is a free vanilla move (structure moves, area follows
+                // its saved offset). R1 pins; L1 / \ / Y recentres the area onto the structure.
+                Plugin.Log.LogInfo($"[FarmSignSnap] moving structure id={id} type={(int)_type}");
             }
 
             if (Diagnostic) LogJoystickButtons();

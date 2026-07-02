@@ -11,7 +11,7 @@ using HarmonyLib;
 
 namespace SoberFurry.FarmSignSnap;
 
-[BepInPlugin(Guid, "SoberFurry FarmSignSnap", "1.1.0")]
+[BepInPlugin(Guid, "SoberFurry FarmSignSnap", "1.2.0")]
 public sealed class Plugin : BaseUnityPlugin
 {
     public const string Guid  = "com.soberfurry.cultofthelamb.farmsignsnap";
@@ -26,7 +26,7 @@ public sealed class Plugin : BaseUnityPlugin
     {
         Instance = this;
         Log = Logger;
-        Log.LogInfo($"[{LogP}] starting v1.1.0");
+        Log.LogInfo($"[{LogP}] starting v1.2.0");
         try
         {
             // Gamepad button indices differ by controller/connection (wired XInput: L1=4, R1=5).

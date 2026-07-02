@@ -3,7 +3,7 @@
     <AssemblyName>SoberFurry.FarmSignSnap</AssemblyName>
     <RootNamespace>SoberFurry.FarmSignSnap</RootNamespace>
     <Product>SoberFurry FarmSignSnap</Product>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
     <EmbedAllSources>true</EmbedAllSources>
   </PropertyGroup>
